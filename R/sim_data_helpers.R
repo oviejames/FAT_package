@@ -4,6 +4,129 @@
 # without changing column names, formulas, or distributions.
 # -------------------------------------------------------------------
 
+
+#' Staggered-adoption dataset: PR & MB (OLS/IV)
+#' Same DGP style as simulate_fat_mb_panel(), but:
+#'  * per-unit lengths: at least 10 pre and 5 post
+#'  * staggered adoption (adopt_year differs across units)
+#'  * two exogenous covariates (X1, X2)
+#'  optional outcome lags (Y_lag1, Y_lag2)
+#' Columns (unchanged): state, Year, adopt_year, timeToTreat, covariate1,
+#' covariate2, instrument, ln_age_mort_rate.
+#'
+#' @param pre_min Number of years before adoption (min/max per unit). Default 10/14.
+#' @param pre_max Number of years before adoption (min/max per unit). Default 10/14.
+#' @param post_min Number of years after adoption (min/max per unit). Default 5/9.
+#' @param post_max Number of years after adoption (min/max per unit). Default 5/9.
+#' @param add_lags Adds lags to introduce staggering
+#' @return A tibble with the simulated panel.
+#' @export
+
+simulate_fat_mb_panel_staggered <- function(
+    n = 50,
+    pre_min = 10, pre_max = 14, # at least 10 pre per unit
+    post_min = 5, post_max = 9, # at least 5 post per unit
+    rho = 0.9,
+    att = 0, # constant ATT after adoption (0 = pure counterfactual)
+    stationary = TRUE,
+    seed = 1L,
+    add_lags = TRUE
+) {
+  stopifnot(pre_min >= 1, pre_max >= pre_min, post_min >= 1, post_max >= post_min)
+  stopifnot(rho > -1, rho < 1)
+  set.seed(seed)
+
+  units <- paste0("i", seq_len(n))
+
+  # Draw per-unit pre/post lengths (stagger comes naturally from different adoption indices)
+  pre_len <- sample(pre_min:pre_max, size = n, replace = TRUE)
+  post_len <- sample(post_min:post_max, size = n, replace = TRUE)
+
+  # For each unit, the time index runs t = 1, ..., T_i with T_i = pre_len[i] + post_len[i]
+  # Adoption happens at index adopt_year_i = pre_len[i] + 1 (first treated period),
+  # so timeToTreat = t - adopt_year_i.
+  # This mirrors your previous design where tau is the shared adoption index,
+  # but now it is unit-specific.
+
+  # Unit FE and linear trend slope (kept simple)
+  mu_i <- runif(n, -1, 1)
+  delta_i <- rep(1, n)
+
+  # Covariate effects (homogeneous by design for clarity)
+  gamma <- c(0.4, -0.3)
+
+  make_unit <- function(j) {
+    Tj <- pre_len[j] + post_len[j]
+    tgrid <- seq_len(Tj)
+    adopt_idx <- pre_len[j] + 1L # first treated period
+
+    # Shocks
+    U <- rnorm(Tj)
+
+    # Initial condition
+    if (stationary) {
+      burn <- 100
+      y_prev <- 0
+      for (b in seq_len(burn)) y_prev <- mu_i[j] + rho * y_prev + rnorm(1)
+    } else {
+      y_prev <- rnorm(1, mean = 1, sd = sqrt(2))
+    }
+
+    # AR(1) backbone
+    Y1 <- numeric(Tj)
+    Y1[1] <- mu_i[j] + rho * y_prev + U[1]
+    for (tt in 2:Tj) Y1[tt] <- mu_i[j] + rho * Y1[tt - 1] + U[tt]
+
+    # Deterministic trend + exogenous covariates
+    X1 <- rnorm(Tj)
+    X2 <- rnorm(Tj)
+    trend <- delta_i[j] * tgrid
+    Y0 <- Y1 + trend + gamma[1] * X1 + gamma[2] * X2
+
+    # Constant ATT after adoption (if att != 0)
+    TE <- numeric(Tj)
+    if (post_len[j] > 0 && att != 0) {
+      TE[adopt_idx:Tj] <- att
+    }
+    Y <- Y0 + TE
+
+    df <- data.frame(
+      unit = units[j],
+      t = tgrid,
+      adopt_year = adopt_idx, # unit-specific adoption index
+      timeToTreat = tgrid - adopt_idx, # centered time index
+      Y = Y,
+      X1 = X1,
+      X2 = X2
+    )
+
+    if (add_lags) {
+      df <- df |>
+        dplyr::arrange(t) |>
+        dplyr::mutate(
+          Y_lag1 = dplyr::lag(Y, 1),
+          Y_lag2 = dplyr::lag(Y, 2)
+        )
+    }
+
+    df
+  }
+
+  out <- lapply(seq_len(n), make_unit) |>
+    dplyr::bind_rows() |>
+    dplyr::arrange(unit, t)
+
+  # (Optional) quick sanity checks:
+  # out |>
+  #   dplyr::group_by(unit) |>
+  #   dplyr::summarise(pre = sum(timeToTreat < 0), post = sum(timeToTreat >= 0), .groups = "drop") |>
+  #   summary()
+
+  out
+}
+
+
+
 #' Simulate FAT test data (no explicit control group)
 #'
 #' Reproduces the dataset created by dev/simulate_fat_testdata.R (first part).
@@ -307,114 +430,4 @@ simulate_dfat_panel <- function(n = 40,
   df$Year <- NULL
 
   df
-}
-
-
-# ---- Staggered-adoption dataset: PR & MB (OLS/IV) ----
-# Same DGP style as simulate_fat_mb_panel(), but:
-#  * per-unit lengths: at least 10 pre and 5 post
-#  * staggered adoption (adopt_year differs across units)
-#  * two exogenous covariates (X1, X2)
-#  * optional outcome lags (Y_lag1, Y_lag2)
-simulate_fat_mb_panel_staggered <- function(
-    n = 50,
-    pre_min = 10, pre_max = 14,   # at least 10 pre per unit
-    post_min = 5, post_max = 9,   # at least 5 post per unit
-    rho = 0.9,
-    att = 0,                      # constant ATT after adoption (0 = pure counterfactual)
-    stationary = TRUE,
-    seed = 1L,
-    add_lags = TRUE
-) {
-  stopifnot(pre_min >= 1, pre_max >= pre_min, post_min >= 1, post_max >= post_min)
-  stopifnot(rho > -1, rho < 1)
-  set.seed(seed)
-
-  units <- paste0("i", seq_len(n))
-
-  # Draw per-unit pre/post lengths (stagger comes naturally from different adoption indices)
-  pre_len  <- sample(pre_min:pre_max,  size = n, replace = TRUE)
-  post_len <- sample(post_min:post_max, size = n, replace = TRUE)
-
-  # For each unit, the time index runs t = 1, ..., T_i with T_i = pre_len[i] + post_len[i]
-  # Adoption happens at index adopt_year_i = pre_len[i] + 1 (first treated period),
-  # so timeToTreat = t - adopt_year_i.
-  # This mirrors your previous design where tau is the shared adoption index,
-  # but now it is unit-specific.
-
-  # Unit FE and linear trend slope (kept simple)
-  mu_i    <- runif(n, -1, 1)
-  delta_i <- rep(1, n)
-
-  # Covariate effects (homogeneous by design for clarity)
-  gamma <- c(0.4, -0.3)
-
-  make_unit <- function(j) {
-    Tj <- pre_len[j] + post_len[j]
-    tgrid <- seq_len(Tj)
-    adopt_idx <- pre_len[j] + 1L  # first treated period
-
-    # Shocks
-    U <- rnorm(Tj)
-
-    # Initial condition
-    if (stationary) {
-      burn <- 100
-      y_prev <- 0
-      for (b in seq_len(burn)) y_prev <- mu_i[j] + rho * y_prev + rnorm(1)
-    } else {
-      y_prev <- rnorm(1, mean = 1, sd = sqrt(2))
-    }
-
-    # AR(1) backbone
-    Y1 <- numeric(Tj)
-    Y1[1] <- mu_i[j] + rho * y_prev + U[1]
-    for (tt in 2:Tj) Y1[tt] <- mu_i[j] + rho * Y1[tt - 1] + U[tt]
-
-    # Deterministic trend + exogenous covariates
-    X1 <- rnorm(Tj)
-    X2 <- rnorm(Tj)
-    trend <- delta_i[j] * tgrid
-    Y0 <- Y1 + trend + gamma[1] * X1 + gamma[2] * X2
-
-    # Constant ATT after adoption (if att != 0)
-    TE <- numeric(Tj)
-    if (post_len[j] > 0 && att != 0) {
-      TE[adopt_idx:Tj] <- att
-    }
-    Y <- Y0 + TE
-
-    df <- data.frame(
-      unit       = units[j],
-      t          = tgrid,
-      adopt_year = adopt_idx,                 # unit-specific adoption index
-      timeToTreat= tgrid - adopt_idx,         # centered time index
-      Y          = Y,
-      X1         = X1,
-      X2         = X2
-    )
-
-    if (add_lags) {
-      df <- df |>
-        dplyr::arrange(t) |>
-        dplyr::mutate(
-          Y_lag1 = dplyr::lag(Y, 1),
-          Y_lag2 = dplyr::lag(Y, 2)
-        )
-    }
-
-    df
-  }
-
-  out <- lapply(seq_len(n), make_unit) |>
-    dplyr::bind_rows() |>
-    dplyr::arrange(unit, t)
-
-  # (Optional) quick sanity checks:
-  # out |>
-  #   dplyr::group_by(unit) |>
-  #   dplyr::summarise(pre = sum(timeToTreat < 0), post = sum(timeToTreat >= 0), .groups = "drop") |>
-  #   summary()
-
-  out
 }
