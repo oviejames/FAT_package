@@ -46,8 +46,9 @@ estimate_placebo_fat <- function(data,
                                  min_iv_lag = 2,
                                  max_iv_lag = 2,
                                  control_group_value = NULL,
-                                 forecast_lag = 0,
-                                 pretreatment_window = c("full", "minimal")) {
+                                 forecast_offset = 0,
+                                 pretreatment_window = c("full", "minimal", "manual"),
+                                 pretreatment_years = NULL) {
 
   # Match args to keep parity with estimate_fat()
   pretreatment_window <- match.arg(pretreatment_window)
@@ -80,8 +81,9 @@ estimate_placebo_fat <- function(data,
     min_iv_lag         = min_iv_lag,
     max_iv_lag         = max_iv_lag,
     control_group_value= control_group_value,
-    forecast_lag       = forecast_lag,
-    pretreatment_window= pretreatment_window
+    forecast_offset    = forecast_offset,
+    pretreatment_window= pretreatment_window,
+    pretreatment_years = pretreatment_years
   )
 
   # Tag with lag
