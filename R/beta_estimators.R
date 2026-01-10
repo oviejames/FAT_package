@@ -32,7 +32,7 @@ fit_common_beta_ols <- function(data,
       pre_all[order(pre_all[[time_var]]), , drop = FALSE]
 
     } else if (pretreatment_window == "minimal") {
-      need <- (degree + 1L) + max_iv_lag
+      need <- degree + 1L
       ord  <- order(pre_all[[time_var]], decreasing = TRUE)
       take <- seq_len(min(need, length(ord)))
       idx  <- sort(ord[take], decreasing = FALSE)
@@ -42,9 +42,9 @@ fit_common_beta_ols <- function(data,
       if (is.null(pretreatment_years) || !is.finite(pretreatment_years) || pretreatment_years < 1L) {
         stop("When pretreatment_window = 'manual', provide a valid 'pretreatment_years' (>= 1).")
       }
-      need <- ((degree + 1L) + max_iv_lag)
+      need <- degree + 1L
       if (pretreatment_years < need) {
-        stop(sprintf("pretreatment_years = %d is too small for degree q = %d (need at least q+1+max_iv_lag = %d).",
+        stop(sprintf("pretreatment_years = %d is too small for degree q = %d (need at least q+1 = %d).",
                      pretreatment_years, degree, need))
       }
 
@@ -161,7 +161,7 @@ fit_common_beta_iv <- function(data,
     pre_all[order(pre_all[[time_var]]), , drop = FALSE]
 
   } else if (pretreatment_window == "minimal") {
-    need <- degree + 1L
+    need <- ((degree + 1L) + max_iv_lag)
     ord <- order(pre_all[[time_var]], decreasing = TRUE)
     take <- seq_len(min(need, length(ord)))
     idx <- sort(ord[take], decreasing = FALSE)
@@ -171,9 +171,9 @@ fit_common_beta_iv <- function(data,
     if (is.null(pretreatment_years) || !is.finite(pretreatment_years) || pretreatment_years < 1L) {
       stop("When pretreatment_window = 'manual', provide a valid 'pretreatment_years' (>= 1).")
     }
-    need <- degree + 1L
+    need <- ((degree + 1L) + max_iv_lag)
     if (pretreatment_years < need) {
-      stop(sprintf("pretreatment_years = %d is too small for degree q = %d (need at least q+1 = %d).",
+      stop(sprintf("pretreatment_years = %d is too small for degree q = %d (need at least q+1+max_iv_lag = %d).",
                    pretreatment_years, degree, need))
     }
     ord  <- order(pre_all[[time_var]], decreasing = TRUE)
