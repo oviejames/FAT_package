@@ -3,8 +3,11 @@ title: "Forecasted Average Treatment Effects"
 output: rmarkdown::html_vignette
 vignette: >
   %\VignetteIndexEntry{Forecasted Average Treatment Effects}
-  %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+editor_options: 
+  markdown: 
+    wrap: 72
 ---
 
 ```{r setup, include=FALSE}
@@ -27,41 +30,60 @@ suppressPackageStartupMessages({
 })      
 ```
 
+The `fatEstimator` package implements the *Forecasted Average Treatment
+Effect Approach* from Botosaru, Giacomini, and Weidner (2024). This
+method is designed for settings without a reliable control group, such
+as universal policy interventions, endogenous treatment adoption, or
+when traditional difference-in-differences assumptions are not credible.
+Additionally, the approach can be a useful robustness check for settings
+with a control group, especially when its validity is questionable or
+the assumptions of the existing methods are too strong to be credible.
 
-The `fatEstimator` package implements the *Forecasted Average Treatment Effect Approach* from Botosaru, Giacomini, and Weidner (2024). This method is designed for settings without a reliable control group, such as universal policy interventions, endogenous treatment adoption, or when traditional difference-in-differences assumptions are not credible. Additionally, the approach can be a useful robustness check for settings with a control group, especially when its validity is questionable or the assumptions of the existing methods are too strong to be credible.
-
-Rather than comparing treated units to untreated ones, the FAT method builds unit-specific forecasts of the counterfactual outcome (i.e., what would have happened without treatment), based only on pre-treatment data. The treatment effect is then estimated as the difference between the observed outcome and this forecast. By focusing on unit-specific forecasts, the method allows for heterogeneous treatment effects, unbalanced panels, and staggered (or individual-specific) treatment adoption.
+Rather than comparing treated units to untreated ones, the FAT method
+builds unit-specific forecasts of the counterfactual outcome (i.e., what
+would have happened without treatment), based only on pre-treatment
+data. The treatment effect is then estimated as the difference between
+the observed outcome and this forecast. By focusing on unit-specific
+forecasts, the method allows for heterogeneous treatment effects,
+unbalanced panels, and staggered (or individual-specific) treatment
+adoption.
 
 This vignette walks you through:
 
-- The baseline estimator based on pre-treatment trend forecasting,
-- The theoretical motivation and required assumptions,
-- And model extensions (covariates, heterogeneity, control groups).
-
+-   The baseline estimator based on pre-treatment trend forecasting,
+-   The theoretical motivation and required assumptions,
+-   And model extensions (covariates, heterogeneity, control groups).
 
 ## 1. Estimation Strategy: Baseline Case
 
-Assume that all units are treated at a common time $\tau$. The treatment effect at $h$ periods after treatment is defined as:
+Assume that all units are treated at a common time $\tau$. The treatment
+effect at $h$ periods after treatment is defined as:
 
 $$
 \widehat{FAT_h} := \frac{1}{n} \sum_{i \in n} [y_{i \tau + h} - \widehat{y}_{i \tau + h}(0)] \tag{1}
 $$
 
-- $Y_{i \tau + h}$ is the observed outcome for unit $i$ in period $\tau + h$,
-- $\widehat{Y}_{i \tau + h}(0)$ is the forecasted counterfactual - what would $Y$ have been in the absence of treatment.
+-   $Y_{i \tau + h}$ is the observed outcome for unit $i$ in period
+    $\tau + h$,
+-   $\widehat{Y}_{i \tau + h}(0)$ is the forecasted counterfactual -
+    what would $Y$ have been in the absence of treatment.
 
-This estimator does not require a control group. Instead, the counterfactual $\widehat{Y}_{i,\tau+h}(0)$ is predicted using only pre-treatment observations for unit $i$. 
-
+This estimator does not require a control group. Instead, the
+counterfactual $\widehat{Y}_{i,\tau+h}(0)$ is predicted using only
+pre-treatment observations for unit $i$.
 
 ### 1.1 Forecasting the Counterfactual
 
-To forecast $\widehat{Y}_{i,\tau+h}(0)$, we fit a polynomial time trend model to the unit's pre-treatment outcomes:
+To forecast $\widehat{Y}_{i,\tau+h}(0)$, we fit a polynomial time trend
+model to the unit's pre-treatment outcomes:
 
 Let:
 
-- $T_i = {\tau - R_i + 1, \ldots, \tau}$ be the $R_i$ pre-treatment periods used,
-- $b_k(t) = t^k$ be the $k$-th order basis function (e.g., $t$, $t^2$, ...),
-- $q_i$ be the chosen polynomial degree.
+-   $T_i = {\tau - R_i + 1, \ldots, \tau}$ be the $R_i$ pre-treatment
+    periods used,
+-   $b_k(t) = t^k$ be the $k$-th order basis function (e.g., $t$, $t^2$,
+    ...),
+-   $q_i$ be the chosen polynomial degree.
 
 Then the counterfactual forecast is:
 
@@ -69,24 +91,31 @@ $$
 \widehat{y}_{i \tau + h}^{(q_i, R_i)}(0) = \sum_{k=0}^{q_i} \widehat{c}_{ik}^{(q_i, R_i)} (\tau + h)^k \tag{2}
 $$
 
-The coefficients $\widehat{c}_{ik}$ are estimated by minimizing squared residuals on the pre-treatment window:
+The coefficients $\widehat{c}_{ik}$ are estimated by minimizing squared
+residuals on the pre-treatment window:
 
 $$
 \widehat{c}^{(q_i, R_i)}_i = \arg\min_{c \in \mathbb{R}^{q_i+1}} \sum_{t \in T_i} \left(y_{it} - \sum_{k=0}^{q_i} c_k t^k\right)^2 \tag{3}
-$$
-This is a simple ordinary least squares regression of $Y_{it}$ on time and its powers (up to $q_i$), using only periods before treatment.
+$$ This is a simple ordinary least squares regression of $Y_{it}$ on
+time and its powers (up to $q_i$), using only periods before treatment.
 
 ### 1.2. Interpretation and Implementation
-- If $q_i = 0$, the forecast is the mean of pre-treatment outcomes.
-- If $q_i = 1$, we estimate a linear trend.
-- Higher-order $q_i$ allow for quadratic or cubic pre-treatment dynamics.
+
+-   If $q_i = 0$, the forecast is the mean of pre-treatment outcomes.
+-   If $q_i = 1$, we estimate a linear trend.
+-   Higher-order $q_i$ allow for quadratic or cubic pre-treatment
+    dynamics.
 
 The choice of $q_i$ and $R_i$ involves a trade-off:
 
-- Smaller $q_i$ → lower variance, but possibly biased if there’s a deterministic trend.
-- Larger $q_i$ → more flexible, but may overfit or inflate standard errors.
+-   Smaller $q_i$ → lower variance, but possibly biased if there’s a
+    deterministic trend.
+-   Larger $q_i$ → more flexible, but may overfit or inflate standard
+    errors.
 
-In practice, we recommend trying a small set of values: $q_i \in {0, 1, 2, 3}$, and choosing $R_i$ as large as possible unless pre-trends suggest instability.
+In practice, we recommend trying a small set of values:
+$q_i \in {0, 1, 2, 3}$, and choosing $R_i$ as large as possible unless
+pre-trends suggest instability.
 
 ```{r simulate-panel, echo=TRUE, message=FALSE}
 # Minimal simulated panel used across examples
@@ -124,47 +153,71 @@ sim_data <- dplyr::group_by(sim_data, state) %>%
   dplyr::ungroup()
 
 head(sim_data)
+
+
+# --- Simulate data (no control group), with covariates X1, X2 ---
+set.seed(2025)
+dat <- simulate_fat_mb_panel_staggered(
+  n = 50, pre_min = 10, pre_max = 15, post_min = 5, post_max = 10,
+  rho = 0.9,
+  att = 0, stationary = TRUE, add_lags = TRUE
+)
+
 ```
 
 ```{r fat-estimation, echo=TRUE, message=FALSE}
 fat_base <- estimate_fat(
-  data                = sim_data,
-  unit_var            = "state",
-  time_var            = "Year",
-  outcome_var         = "ln_age_mort_rate",
+  data                = dat,
+  unit_var            = "unit",
+  time_var            = "t",
+  outcome_var         = "Y",
   treat_time_var      = "adopt_year",
   degrees             = 0:3,
   horizons            = 1:3,
   se_method           = "analytic",
   beta_estimator      = "none",
-  forecast_lag        = 1,          # forecast starts in adoption year
+  forecast_offset     = 1,          
   pretreatment_window = "full"      # use all pre-treatment years available
 )
 
 fat_base$results
 ```
 
-``` {r plot FAT results, echo=FALSE, message=FALSE}
+```{r plot FAT results, echo=FALSE, message=FALSE}
 p_fat <- plot_fat_ci(fat_base$results, title = "FAT with 95% CI")
 p_fat
 
 ```
 
 #### Theoretical Justification
-Under suitable conditions on the data generating process (DGP), the forecast $\widehat{y}_{i, \tau + h}(0)$ is **unbiased on average**, i.e.: 
-$$
+
+Under suitable conditions on the data generating process (DGP), the
+forecast $\widehat{y}_{i, \tau + h}(0)$ is **unbiased on average**,
+i.e.: $$
 \mathbb{E}[\widehat{Y}_{i, \tau + h}(0)] = \mathbb{E}[Y_{i, \tau + h}(0)]
-$$
-So the FAT estimator consistently estimates the average treatment effect on the treated (ATT). Botosaru et al. (2024) show that this holds under two general data-generating processes (DGPs):
+$$ So the FAT estimator consistently estimates the average treatment
+effect on the treated (ATT). Botosaru et al. (2024) show that this holds
+under two general data-generating processes (DGPs):
 
-- **Stationary/Stochastic Trends** (Theorem 1): Forecasts based on convex combinations of past outcomes (e.g., low-order polynomial fits) are asymptotically unbiased without requiring the model to be correct. Forecast validity arises from the law of large numbers and weak dependence in the DGP.
-- **Deterministic Trends** (Theorem 2): Forecasts remain unbiased if the true trend lies within the span of the chosen basis functions — e.g., if a degree-$q$ polynomial includes the true trend of order $q_0 \leq q$.
+-   **Stationary/Stochastic Trends** (Theorem 1): Forecasts based on
+    convex combinations of past outcomes (e.g., low-order polynomial
+    fits) are asymptotically unbiased without requiring the model to be
+    correct. Forecast validity arises from the law of large numbers and
+    weak dependence in the DGP.
+-   **Deterministic Trends** (Theorem 2): Forecasts remain unbiased if
+    the true trend lies within the span of the chosen basis functions —
+    e.g., if a degree-$q$ polynomial includes the true trend of order
+    $q_0 \leq q$.
 
-This replaces the "parallel trends" assumption of Difference-in-Differences (DID) with a more flexible condition: forecast validity based on extrapolation from pre-treatment observations.
-The FAT framework is particularly useful when pre-periods are short, treatments are staggered, and models are misspecified but still yield unbiased predictions.
-
+This replaces the "parallel trends" assumption of
+Difference-in-Differences (DID) with a more flexible condition: forecast
+validity based on extrapolation from pre-treatment observations. The FAT
+framework is particularly useful when pre-periods are short, treatments
+are staggered, and models are misspecified but still yield unbiased
+predictions.
 
 #### Summary of Identification Conditions for Baseline FAT
+
 ```{r assumptions-table, echo=FALSE, message=FALSE}
 knitr::kable(
   data.frame(
@@ -185,137 +238,270 @@ knitr::kable(
 )
 ```
 
-
 #### Practical Advice
-- Choose $q_i$ (polynomial degree) based on visualization of pre-treatment trends:
 
-  - $q_i = 0$ → constant level,
-  - $q_i = 1$ → linear trend,
-  - higher $q_i$ for curvature.
+-   Choose $q_i$ (polynomial degree) based on visualization of
+    pre-treatment trends:
 
-- Choose $R_i$ (length of pre-treatment window) by balancing:
+    -   $q_i = 0$ → constant level,
+    -   $q_i = 1$ → linear trend,
+    -   higher $q_i$ for curvature.
 
-  - desire for precision (larger $R_i$),
-  - risk of trend instability (smaller $R_i$).
-  - The default is $R_i = q_i + 1$, the minimum needed to estimate $q_i$ (`minimal`).
-  
-- Choose $h$ (forecast horizon) by considering:
-  - How long after treatment you expect effects to manifest.
-  - Bias increases with $h$ if the forecast model is misspecified.
-  - Hence, shorter horizons are preferable unless you can verify robustness.
+-   Choose $R_i$ (length of pre-treatment window) by balancing:
 
-- Use placebo checks: Apply the FAT estimator to a pretend treatment period before the actual one. If the placebo effect is near zero, this supports the forecast unbiasedness assumption.
+    -   desire for precision (larger $R_i$),
+    -   risk of trend instability (smaller $R_i$).
+    -   The default is $R_i = q_i + 1$, the minimum needed to estimate
+        $q_i$ (`minimal`).
 
-- Note limitations of the baseline case:
+-   Choose $h$ (forecast horizon) by considering:
 
-  - Does not account for unobserved aggregate shocks,
-  - Ignores covariates.
+    -   How long after treatment you expect effects to manifest.
+    -   Bias increases with $h$ if the forecast model is misspecified.
+    -   Hence, shorter horizons are preferable unless you can verify
+        robustness.
+
+-   Use placebo checks: Apply the FAT estimator to a pretend treatment
+    period before the actual one. If the placebo effect is near zero,
+    this supports the forecast unbiasedness assumption.
+
+-   Note limitations of the baseline case:
+
+    -   Does not account for unobserved aggregate shocks,
+    -   Ignores covariates.
 
 #### Accounting for Anticipation Effects
-If outcomes respond before formal treatment implementation (e.g., due to anticipation or announcement effects), set $\tau_i$ to the first period of observed outcome change — not necessarily the official treatment date. The FAT method accommodates such redefinitions seamlessly, as long as the pre-treatment forecast window lies entirely before this redefined $\tau_i$. This allows the estimator to remain valid in the presence of early treatment responses.
+
+If outcomes respond before formal treatment implementation (e.g., due to
+anticipation or announcement effects), set $\tau_i$ to the first period
+of observed outcome change — not necessarily the official treatment
+date. The FAT method accommodates such redefinitions seamlessly, as long
+as the pre-treatment forecast window lies entirely before this redefined
+$\tau_i$. This allows the estimator to remain valid in the presence of
+early treatment responses.
 
 #### Accommodating Staggered Treatment Timing
-The method also supports staggered adoption, where different units are treated at different times. To account for this, define a unit-specific treatment time $\tau_i$ and estimate forecasts relative to each unit’s own $\tau_i$. The package aligns all estimation in event time, allowing for consistent aggregation of forecast errors across units even when treatment timing varies.
 
+The method also supports staggered adoption, where different units are
+treated at different times. To account for this, define a unit-specific
+treatment time $\tau_i$ and estimate forecasts relative to each unit’s
+own $\tau_i$. The package aligns all estimation in event time, allowing
+for consistent aggregation of forecast errors across units even when
+treatment timing varies.
 
 ## 2. Model-Based FAT Estimation
-In settings where treatment effects may depend on additional observed covariates, the FAT framework can be extended to include model-based counterfactual forecasts. These extensions allow for either homogeneous or heterogeneous covariate effects, but they require stronger assumptions than the baseline FAT. The key idea is to augment the trend-based counterfactual model with covariates $x_it$​, either using common (pooled) coefficients or unit-specific slopes.
+
+In settings where treatment effects may depend on additional observed
+covariates $x_{it}$, the FAT framework can be extended to include
+model-based counterfactual forecasts. These extensions allow for (2.1)
+homogeneous covariate effects (pooled coefficients) or (2.2)
+heterogeneous effects (unit-specific coefficients), but they require
+stronger assumptions than baseline FAT.
 
 ### 2.1 Homogeneous Coefficients
-To incorporate time-varying covariates $x_i$ (e.g., policy drivers or controls), the FAT estimator can be extended to model the counterfactual outcome as:
+
+To incorporate time-varying covariates $x_i$ (e.g., policy drivers or
+controls), the FAT estimator can be extended to model the counterfactual
+outcome as:
 
 $$
 \widehat{y}_{h}(\beta, y_i, x_i) = x_{i \tau + h}' \widehat{\beta} + \sum_{k=0}^{q_i} \widehat{c}_{ik} (\tau + h)^k \tag{5}
 $$
 
-The coefficients $\hat{c_i}$ are unit-specific trend parameters, while $\widehat{\beta}$ is a common coefficient vector estimated across units. The estimation proceeds in two steps:
+The coefficients $\hat{c_i}$ are unit-specific trend parameters, while
+$\widehat{\beta}$ is a common coefficient vector estimated across units.
+The estimation proceeds in two steps:
 
+**Step 1: Estimate the Common Covariate Effect** $\beta$
 
-**Step 1: Estimate the Common Covariate Effect $\beta$**
+The coefficient vector $\beta$ summarizes the influence of observed
+covariates on the outcome and is assumed to be common across units and
+time. It can be estimated using:
 
-The coefficient vector $\beta$ summarizes the influence of observed covariates on the outcome and is assumed to be common across units and time. It can be estimated using:
+-   Pooled OLS, if covariates are exogenous and consistently measured;
+-   or IV methods (AH-style), when covariates include endogenous
+    variables such as lagged outcomes (as discussed in footnote 21 of
+    Botosaru et al., 2024).
 
-- Pooled OLS, if covariates are exogenous and consistently measured;
-- or First-Difference IV (FD-IV) methods, when covariates include endogenous variables such as lagged outcomes (as discussed in footnote 21 of Botosaru et al., 2024).
+This step is external to the unit-specific forecast and must rely on
+valid identification assumptions.
 
-This step is external to the unit-specific forecast and must rely on valid identification assumptions.
+time → 1 2 3 4 5 6 7 8 \|----\|----\|----\|----\|----\|----\|----\| \^
+\| t = τ (treatment time)
 
+Pre-treatment window: [1 ... τ-1] Forecast start: (τ + forecast_offset)
+Forecast block (horizon): [τ + forecast_offset ... τ + forecast_offset +
+hh - 1]
+
+Example (τ = 5, forecast_offset = 1, hh = 3): - Pre-treatment window: t
+= 1..4 - Forecast block: t = 6..8
 
 **Step 2: Forecast Unit-Specific Trends on Covariate-Adjusted Outcomes**
 
-Given an estimate $\widehat{\beta}$, the unit-specific polynomial coefficients $\widehat{c_i}$ are optained by regressing the covariate-adjusted outcomes on basis functions over the pre-treatment window $T_i$:
+Given an estimate $\widehat{\beta}$, the unit-specific polynomial
+coefficients $\widehat{c_i}$ are optained by regressing the
+covariate-adjusted outcomes on basis functions over the pre-treatment
+window $T_i$:
 
 $$
 \widehat{c_i}^{(q_i, R_i)} = \arg\min_{c \in \mathbb{R}^{q_i + 1}} \sum_{t \in T_i} \left( y_{it} - x_{it}'\widehat{\beta} - \sum_{k=0}^{q_i} t^k c_k \right)^2 \tag{6}
-$$
-This step recovers the unit-specific residual dynamics that are not explained by the covariates.
+$$ This step recovers the unit-specific residual dynamics that are not
+explained by the covariates.
 
-Use homogeneous coefficients when:
 
-- Units are influenced by common shocks or policy drivers,
-- Covariates can be reasonably assumed to have the same effect across units,
-- Including covariates improves the precision of the forecasted counterfactuals.
-
-#### Requirements and Assumptions
-- Covariates $x_it$ must be observed in all pre-treatment periods,
-- the model for $\beta$ must be correctly specified and estimated using a valid method,
-- the polynomial trend must provide an adequate approximation of residual dynamics,
-- unbiasedness of the overall forecast depends on both the accuracy of $\widehat{\beta}$ and the trend specification. 
-
-In the `fatEstimator` package, this option is activated using `beta_estimator = "ols"` or `"iv"` (and set `min_iv_lag` / `max_iv_lag` for IV).
-
-```{r model-based-fat-iv, echo=TRUE, message=FALSE}
-fat_iv <- estimate_fat(
-  data                = sim_data,
-  unit_var            = "state",
-  time_var            = "Year",
-  outcome_var         = "ln_age_mort_rate",
+```{r model-based-fat, echo=TRUE, message=FALSE}
+fat_ols <- estimate_fat(
+  data                = dat,
+  unit_var            = "unit",
+  time_var            = "t",
+  outcome_var         = "Y",
   treat_time_var      = "adopt_year",
   degrees             = 0:3,
   horizons            = 1:3,
   se_method           = "analytic",
-  covariate_vars      = c("covariate1", "covariate2"),
-  beta_estimator      = "iv",
-  min_iv_lag          = 2,
+  covariate_vars      = c("X1", "X2"),
+  beta_estimator      = "ols",         # pooled OLS for β(X1,X2)
+  forecast_offset     = 1,
+  pretreatment_window = "minimal"      
+)
+
+fat_ols$results
+# plot_fat_ci(fat_ols$results, title = "FAT with OLS covariates (homogeneous β)")
+```
+
+
+```{r model-based-fat-iv, echo=TRUE, message=FALSE}
+fat_iv <- estimate_fat(
+  data                = dat,
+  unit_var            = "unit",
+  time_var            = "t",
+  outcome_var         = "Y",
+  treat_time_var      = "adopt_year",
+  degrees             = 0:3,
+  horizons            = 1:3,
+  covariate_vars      = "Y_lag1",   # include lagged outcome
+  beta_estimator      = "iv",       # pooled IV (AH-style)
+  min_iv_lag          = 2,          # instrument Y_lag1 with Y_lag2
   max_iv_lag          = 2,
-  forecast_lag        = 1,
-  pretreatment_window = "full"
+  forecast_offset     = 0,          # forecasts start the year after adoption
+  pretreatment_window = "manual",  # or "full" or "manual" (+ pretreatment_years)
+  pretreatment_years  = 6,         # if pretreatment_window = "manual"
+  se_method           = "bootstrap" # required for dynamic MB
 )
 
 fat_iv$results
-
+# plot_fat_ci(fat_iv$results, title = "FAT with covariates (IV), 95% CI")
 ```
 
-``` {r plot FAT results with covariates, echo=FALSE, message=FALSE}
+```{r plot FAT results with covariates, echo=FALSE, message=FALSE}
 plot_fat_ci(fat_iv$results, title = "FAT with covariates (IV), 95% CI")
 ```
 
 
-### 2.2 Heterogeneous Coefficients 
+Use homogeneous coefficients when:
 
-In highly heterogeneous panels, it may be more appropriate to estimate both the time trend and the covariate effects separately for each unit. The unitwise model relaxes the assumption of shared dynamics and fits a full predictive model for each unit. The forecasted counterfactual is then:
+-   Units are influenced by common shocks or policy drivers,
+-   Covariates can be reasonably assumed to have the same effect across
+    units,
+-   Including covariates improves the precision of the forecasted
+    counterfactuals.
+
+#### Requirements and Assumptions
+
+-   Covariates $x_it$ must be observed in all pre-treatment periods,
+-   the model for $\beta$ must be correctly specified and estimated
+    using a valid method,
+-   the polynomial trend must provide an adequate approximation of
+    residual dynamics,
+-   unbiasedness of the overall forecast depends on both the accuracy of
+    $\widehat{\beta}$ and the trend specification.
+
+In the `fatEstimator` package, this option is activated using
+`beta_estimator = "ols"` or `"iv"` (and set `min_iv_lag` / `max_iv_lag`
+for IV).
+
+SEs:
+
+-   PR allows se_method = "analytic".
+-   MB (IV/AH) and AB two-step must use se_method = "bootstrap" (the
+    package auto-switches if a user requests "analytic" in dynamic
+    cases).
+
+Edge cases:
+
+-   If IV ends up with too few pooled rows after creating lags, the
+    package falls back to pooled OLS for the dynamic term (with a
+    warning), so results and diagnostics still run.
+-   If many units lack enough pre data for a given q, prefer a lower
+    degree, broader pre window, or shorten the horizon.
+
+
+**Optional (vignette recipe): AB two-step.** If IV is fragile in very
+short pre windows, you can estimate ρ\rhoρ externally via `plm::pgmm`,
+build
+Yitresid=Yit−ρ^Yi,t−1Y^\text{resid}_{it} = Y_{it}-\hat\rho Y_{i,t-1}Yitresid​=Yit​−ρ\^​Yi,t−1​,
+then run
+`estimate_fat(..., outcome_var = "Y_resid", beta_estimator = "none", se_method = "bootstrap")`.
+We keep IV as default and document AB only as a workaround.
+
+### 2.2 Heterogeneous Coefficients
+
+In heterogeneous panels, it may be more appropriate to estimate both the
+time trend and the covariate effects separately for each unit. The
+unitwise model relaxes the assumption of shared dynamics and fits a full
+predictive model for each unit. The forecasted counterfactual is then:
 
 $$
 \widehat{y}_{i \tau + h}^{(q_i, R_i)}(0) := \sum_{k=0}^{q_i} c_{ik}^{(q_i, R_i)} (\tau + h)^k + \widehat{\beta}^{(i)} x_{i \tau + h} \tag{6}
-$$
-For each unit $i$, the coefficients are estimated as:
+$$ For each unit $i$, the coefficients are estimated as:
 
 $$
 (\widehat{c}^{(q_i, R_i)}, \widehat{\beta}^{(i)}) := \arg\min_{c \in \mathbb{R}^{q_i + 1}, \beta \in \mathbb{R}^{p}} \sum_{t \in T_i} \left( y_{it} - \sum_{k=0}^{q_i} c_k t^k - \beta x_{it} \right)^2 \tag{6.1}
 $$
 
-It is important to note that while for the other specifications, "minimal" means we take (degree + 1) most recent pre-treatment times, the unitwise model has (intercept + degree polynomial + length(covariate_vars)) unit-specific β’s, therefore we take (degree + 1 + length(covariate_vars)) pretreatment periods. This is implemented in the package with `beta_estimator = "unitwise"`.
+It is important to note that while for the other specifications,
+"minimal" means we take (degree + 1) most recent pre-treatment times,
+the unitwise model requires enough pre data per unit to estimate
+intercept + $q$ polynomial terms + $p$ covariates. Accordingly, in
+"minimal" mode, the unitwise fit uses the last ($q + 1 + p$) pre-periods
+(where $p$ = length of `covariate_vars`). There is a warning if a unit
+is just-identified or saturated.
+
+```{r fat-unitwise, echo=TRUE, message=FALSE}
+fat_unitwise <- estimate_fat(
+  data                = dat,
+  unit_var            = "unit",
+  time_var            = "t",
+  outcome_var         = "Y",
+  treat_time_var      = "adopt_year",
+  degrees             = 1:2,        # unitwise requires at least linear
+  horizons            = 1:3,
+  se_method           = "unitwise",
+  covariate_vars      = c("X1", "X2"),
+  beta_estimator      = "unitwise",
+  forecast_offset     = 0,
+  pretreatment_window = "full"   
+)
+
+fat_unitwise$results
+```
+
+```{r plot FAT results with heterogeneous covariates, echo=FALSE, message=FALSE}
+plot_fat_ci(fat_unitwise$results, title = "Unitwise FAT (heterogeneous), 95% CI")
+```
 
 Use heterogeneous coefficients when:
 
-- Units display idiosyncratic dynamics or structural differences,
-- Pooled estimation may be misleading,
-- You have enough pre-treatment data per unit to estimate covariate effects reliably.
+-   Units display idiosyncratic dynamics or structural differences,
+-   Pooled estimation may be misleading,
+-   You have enough pre-treatment data per unit to estimate covariate
+    effects reliably.
 
 #### Requirements and Assumptions
-- Covariates must be available pre-treatment for each unit. 
-- Trend and covariate effects must be identifiable from the data for each unit.
 
+-   Covariates must be available pre-treatment for each unit.
+-   Trend and covariate effects must be identifiable from the data for
+    each unit.
 
 ```{r model-summary-table, echo=FALSE, message=FALSE}
 library(knitr)
@@ -333,42 +519,28 @@ kable(tradeoff_table, align = "llll")
 ```
 
 
-```{r fat-unitwise, echo=TRUE, message=FALSE}
-fat_unitwise <- estimate_fat(
-  data                = sim_data,
-  unit_var            = "state",
-  time_var            = "Year",
-  outcome_var         = "ln_age_mort_rate",
-  treat_time_var      = "adopt_year",
-  degrees             = 1:2,        # unitwise requires at least linear
-  horizons            = 1:3,
-  se_method           = "unitwise",
-  covariate_vars      = c("covariate1", "covariate2"),
-  beta_estimator      = "unitwise",
-  forecast_lag        = 0,
-  pretreatment_window = "full"   
-)
-
-fat_unitwise$results
-```
-``` {r plot FAT results with heterogeneous covariates, echo=FALSE, message=FALSE}
-plot_fat_ci(fat_unitwise$results, title = "Unitwise FAT (heterogeneous), 95% CI")
-```
-
 
 ### Note: Stronger Assumptions of the Model-Based FAT
-Under the following additional assumptions, the model-based FAT is biased, but remains consistent and asymptotically normal:
 
-  - correct specification of the model
-  - availability of a consistent estimator for the homogeneous coefficients,
-  - symmetry of the error term for heterogeneous coefficients and covariates that are lagged outcomes. 
+Under the following additional assumptions, the model-based FAT is
+biased, but remains consistent and asymptotically normal:
 
+-   correct specification of the model
+-   availability of a consistent estimator for the homogeneous
+    coefficients,
+-   symmetry of the error term for heterogeneous coefficients and
+    covariates that are lagged outcomes.
 
 ## 3 Difference-in-FAT (DFAT)
 
-The baseline FAT approach assumes that post-treatment deviations from forecasts reflect the treatment effect. However, if untreated units are available, and common shocks or structural breaks affect all units post-treatment, a comparison to untreated forecasts can help isolate the treatment effect.
+The baseline FAT approach assumes that post-treatment deviations from
+forecasts reflect the treatment effect. However, if untreated units are
+available, and common shocks or structural breaks affect all units
+post-treatment, a comparison to untreated forecasts can help isolate the
+treatment effect.
 
-The Difference-in-FAT (DFAT) estimator adjusts for such confounding shocks by comparing forecast errors across treated and control groups:
+The Difference-in-FAT (DFAT) estimator adjusts for such confounding
+shocks by comparing forecast errors across treated and control groups:
 
 $$
 DFAT_h := FAT_h^{treated} - FAT_h^{control} \tag{7}
@@ -376,37 +548,54 @@ $$
 
 This means:
 
-- Forecasts are constructed separately for treated and control units, using only their own pre-treatment data.
-- Deviations from the forecast are computed within each group.
-- The average post-treatment forecast deviation for the control group is subtracted from that of the treated group.
+-   Forecasts are constructed separately for treated and control units,
+    using only their own pre-treatment data.
+-   Deviations from the forecast are computed within each group.
+-   The average post-treatment forecast deviation for the control group
+    is subtracted from that of the treated group.
 
+In DFAT mode, treated and control units are forecast from a common
+reference year to ensure valid comparison of forecast errors. To do
+this, in DFAT mode, the package aligns units to the median treated
+adoption year to ensure common reference timing.
 
-In DFAT mode, treated and control units are forecast from a common reference year to ensure valid comparison of forecast errors. To do this, in DFAT mode, the package aligns units to the median treated adoption year to ensure common reference timing.
-
-Note: If all treated units adopt in the same year, this median-based alignment has no effect—treated and control units are both aligned to the actual treatment year.
-This choice is crucial for avoiding bias. If treated units used their actual adoption year while control units used a shared or arbitrary baseline, the resulting forecast horizons would differ. Such asymmetry would bias the group comparison in Equation (7).
-
+Note: If all treated units adopt in the same year, this median-based
+alignment has no effect—treated and control units are both aligned to
+the actual treatment year. This choice is crucial for avoiding bias. If
+treated units used their actual adoption year while control units used a
+shared or arbitrary baseline, the resulting forecast horizons would
+differ. Such asymmetry would bias the group comparison in Equation (7).
 
 Use DFAT when:
 
-- A valid control group exists, but matching or parallel trends assumptions are not credible.
-- The control group helps account for concurrent policy changes, macroeconomic shifts, or other shocks that were not forecasted.
-- You want to retain the flexibility of forecast-based counterfactuals, while differencing out structural shocks.
+-   A valid control group exists, but matching or parallel trends
+    assumptions are not credible.
+-   The control group helps account for concurrent policy changes,
+    macroeconomic shifts, or other shocks that were not forecasted.
+-   You want to retain the flexibility of forecast-based
+    counterfactuals, while differencing out structural shocks.
 
 #### Key Assumptions
+
 To ensure interpretability of DFAT, the following conditions must hold:
 
-- Forecasts must be unbiased on average for both treated and control units.
-- No interference between groups (i.e., the control group is not indirectly affected by the treatment).
-- Treated and control groups face similar structural shocks, so that differencing removes bias.
+-   Forecasts must be unbiased on average for both treated and control
+    units.
+-   No interference between groups (i.e., the control group is not
+    indirectly affected by the treatment).
+-   Treated and control groups face similar structural shocks, so that
+    differencing removes bias.
 
-Note that DFAT does not require the control group to be untreated forever, only that it is untreated during the forecast horizon.
+Note that DFAT does not require the control group to be untreated
+forever, only that it is untreated during the forecast horizon.
 
 To use DFAT in the `fatEstimator package`:
 
-- Include a logical treated column in your panel dataset.
-- Specify `control_group_value = FALSE` to define which units are used as controls.
-- The package fits separate models for each group and computes the difference in FATs post-treatment.
+-   Include a logical treated column in your panel dataset.
+-   Specify `control_group_value = FALSE` to define which units are used
+    as controls.
+-   The package fits separate models for each group and computes the
+    difference in FATs post-treatment.
 
 ```{r sim-data-with-controls, echo=TRUE, message=FALSE}
 set.seed(42)
@@ -456,7 +645,6 @@ sim_data_with_controls$ln_age_mort_rate <- sim_data_with_controls$y0 +
 head(sim_data_with_controls)
 ```
 
-
 ```{r dfat-example, echo=TRUE, message=FALSE}
 dfat_out <- estimate_fat(
   data                = sim_data_with_controls,
@@ -469,28 +657,30 @@ dfat_out <- estimate_fat(
   se_method           = "analytic",
   beta_estimator      = "none",
   control_group_value = FALSE,   # requires 'treated' in data
-  forecast_lag        = 0,
-  pretreatment_window = "full"
+  forecast_offset     = 0,
+  pretreatment_window = "full",
+  
 )
 
 dfat_out$results
 ```
 
-``` {r plot DFAT results, echo=FALSE, message=FALSE}
+```{r plot DFAT results, echo=FALSE, message=FALSE}
 plot_fat_ci(dfat_out$results, title = "DFAT with 95% CI")
 ```
 
-``` {r plot DFAT trajectories, echo=FALSE, message=FALSE}
+```{r plot DFAT trajectories, echo=FALSE, message=FALSE}
 plot_fat_dfat_trajectories(predictions_df = dfat_out$predictions, mode = "dfat")
 ```
 
 #### Practical Advice
+
 If results differ substantially between FAT and DFAT:
 
-- Consider whether unmodelled shocks are biasing the forecasts,
+-   Consider whether unmodelled shocks are biasing the forecasts,
 
-- Or whether treatment spillovers invalidate the control group as a counterfactual.
-
+-   Or whether treatment spillovers invalidate the control group as a
+    counterfactual.
 
 ## 4. Package Usage
 
@@ -500,18 +690,32 @@ If results differ substantially between FAT and DFAT:
 
 ### 4.1 Application Steps
 
-1. Prepare your data
-- Your dataset must be in long-format and contain:
-   - a unique unit identifier (e.g., `state`), a time variable (e.g., `Year`), the outcome variable, the treatment time (`adopt_year`) for each unit, and optionally covariates and a `treated` column (for DFAT).
-2. Estimate effects with `estimate_fat()`
-  - set `degrees`, `horizons`, `forecast_lag`, and `pretreatment_window` to define the forecast model,
-  - choose `beta_estimator` (trend-only "`none`", pooled "`ols`"/"`iv`", or "`unitwise`").
-3. Interpret results:
-   - `$results`: summary of estimates and standard errors across degrees and horizons.
-   - `$predictions`: unit-level observed and predicted values for plotting and diagnostic checks.
-   - `plot_fat_ci()`: visualize FAT/DFAT + CI ribbons over forecast horizon only.
-   - `plot_fat_dfat_trajectories()`: plots average observed and forecasted paths for treated (and control) units.
-   
+1.  Prepare your data
+
+-   Your dataset must be in long-format and contain:
+    -   a unique unit identifier (e.g., `state`), a time variable (e.g.,
+        `Year`), the outcome variable, the treatment time (`adopt_year`)
+        for each unit, and optionally covariates and a `treated` column
+        (for DFAT).
+
+2.  Estimate effects with `estimate_fat()`
+
+-   set `degrees`, `horizons`, `forecast_offset`, and
+    `pretreatment_window` (optionally `"manual" + pretreatment_years`)
+    to define the forecast model,
+-   choose `beta_estimator` (trend-only "`none`", pooled "`ols`"/"`iv`",
+    or "`unitwise`").
+
+3.  Interpret results:
+    -   `$results`: summary of estimates and standard errors across
+        degrees and horizons.
+    -   `$predictions`: unit-level observed and predicted (pre fit +
+        forecast block) values with diagnostics (`n_pre_fit`) for
+        plotting and diagnostic checks.
+    -   `plot_fat_ci()`: visualize FAT/DFAT + CI ribbons over forecast
+        horizon only.
+    -   `plot_fat_dfat_trajectories()`: plots average observed and
+        forecasted paths for treated (and control) units.
 
 ### 4.2 Key Arguments for `estimate_fat()`
 
@@ -520,7 +724,7 @@ knitr::kable(
   data.frame(
     Argument = c("`unit_var`", "`time_var`", "`outcome_var`", "`treat_time_var`",
                  "`degrees`", "`horizons`", "`beta_estimator`", "`control_group_value`", "`se_method`",
-                 "`forecast_lag`", "`pretreatment_window`"),
+                 "`forecast_offset`", "`pretreatment_window`", "`pretreatment_years`"),
     Description = c(
       "Unique unit identifier (e.g., municipality ID)",
       "Time index (e.g., year)",
@@ -528,11 +732,12 @@ knitr::kable(
       "Treatment adoption year (unit-specific) (e.g., `adopt_year`)",
       "Polynomial degrees for trend fitting (e.g., `0:3`)",
       "Forecast horizons post-treatment (e.g., `1:5`)",
-      "`\"none\"` (default), `\"ols\"`, `\"iv\"`, or `\"unitwise\"`",
+      "`\"none\"` (default), `\"ols\"`, `\"iv\"` (AH-style pooled IV), `\"unitwise\"`",
       "Set to `FALSE` for DFAT (requires `treated` column)",
-      "`\"analytic\"`, `\"bootstrap\"`, `\"clustered\"`, or `\"unitwise\"`",
-      "Periods to wait after treatment before forecasting (default = 1; 1 year after treatment year)",
-      "`\"full\"` or `\"minimal\"` pre-treatment fit window"
+      "`\"analytic\"`, `\"bootstrap\"`, `\"clustered\"`, `\"unitwise\"`; bootstrap required for IV",
+      "Start of forecst: `0` = in adoption year, `1` =  year after (default in examples)",
+      "`\"full\"`, `\"minimal\"`, or `\"manual\"` pre-treatment fit window",
+      "Used when `\"manual\"; for IV ensure `>=q+1+max_iv_lag`"
     )
   ),
   align = c("l", "l")
@@ -542,39 +747,57 @@ knitr::kable(
 
 ### 4.3 Standard Errors and Inference
 
-Valid inference in the FAT framework relies on the distribution of forecast errors. Under the assumptions outlined in Botosaru et al. (2024), the FAT estimator is:
+Valid inference in the FAT framework relies on the distribution of
+forecast errors. Under the assumptions outlined in Botosaru et al.
+(2024), the FAT estimator is:
 
-- **Consistent**: Forecasts are unbiased on average for untreated potential outcomes.
-- **Asymptotically Normal**: The average forecast error converges to a normal distribution under weak dependence across units.
+-   **Consistent**: Forecasts are unbiased on average for untreated
+    potential outcomes.
+-   **Asymptotically Normal**: The average forecast error converges to a
+    normal distribution under weak dependence across units.
 
-The package currently supports several ways of computing standard errors, depending on the estimation context and data structure:
+The package currently supports several ways of computing standard
+errors, depending on the estimation context and data structure:
 
-| Method       | Description                                                                 |
-|--------------|-----------------------------------------------------------------------------|
-| `"analytic"` | Sample standard deviation of forecast errors, divided by √N.                |
-| `"bootstrap"`| Resampling units with replacement to estimate variability.                  |
-| `"clustered"`| Computes clustered standard errors (e.g. by region or group).               |
+| Method | Description |
+|----------------------|--------------------------------------------------|
+| `"analytic"` | Sample standard deviation of forecast errors, divided by √N. |
+| `"bootstrap"` | Resampling units with replacement to estimate variability. |
+| `"clustered"` | Computes clustered standard errors (e.g. by region or group). |
 | `"unitwise"` | Computes variability across units using unit-specific models (unitwise case only). |
-| *(planned)*  | `"robust"` (to be added): heteroskedasticity-robust inference.              |
+| *(planned)* | `"robust"` (to be added): heteroskedasticity-robust inference. |
 
 You can choose the method by setting `se_type` in `estimate_fat()`.
 
 #### Practical Advice
 
-- Use `"bootstrap"` or `"clustered"` if independence across units may be violated.
-- Use `"unitwise"` for heterogeneously estimated models where analytic pooling is not meaningful.
-- Future updates may include `"robust"` to account for heteroskedasticity.
-
+-   PR (no dynamic term): `analytic` SEs are fine.
+-   MB (IV/AH or AB two-step): use `bootstrap` (the package enforces
+    this if needed).
+-   Consider `clustered` or `unitwise` depending on your structure and
+    estimator.
+-   Use `"bootstrap"` or `"clustered"` if independence across units may
+    be violated.
+-   Use `"unitwise"` for heterogeneously estimated models where analytic
+    pooling is not meaningful.
+-   Future updates may include `"robust"` to account for
+    heteroskedasticity.
 
 ### 4.4 Robustness and Placebo Checks
-The quality of FAT estimates hinges on the validity of the forecasting model. Researchers are strongly encouraged to assess robustness using:
+
+The quality of FAT estimates hinges on the validity of the forecasting
+model. Researchers are strongly encouraged to assess robustness using:
 
 **Placebo Treatments**
 
-- Apply the FAT estimator using a pretend treatment year before the actual intervention.
-- If significant “effects” are found pre-treatment, this suggests that the model may be misspecified.
-- This is especially important in the presence of anticipatory behavior or non-stationary noise.
-
+-   Placebos: shift treatment earlier and re-estimate.
+-   Degree sensitivity: re-run across and inspect stability.
+-   Skipped units: if many units are skipped (insufficient pre), prefer
+    lower or broader pre window.
+-   If significant “effects” are found pre-treatment, this suggests that
+    the model may be misspecified.
+-   This is especially important in the presence of anticipatory
+    behavior or non-stationary noise.
 
 ```{r placebo-check, echo=TRUE, message=FALSE}
 placebo_out <- estimate_placebo_fat(
@@ -588,36 +811,181 @@ placebo_out <- estimate_placebo_fat(
   p_lag               = 2,  # default placebo lag
   se_method           = "analytic",
   beta_estimator      = "none",
-  forecast_lag        = 1,
+  forecast_offset     = 1,
   pretreatment_window = "full"
 )
 
 placebo_out$results
 ```
-``` {r plot Placebo results, echo=FALSE, message=FALSE}
+
+```{r plot Placebo results, echo=FALSE, message=FALSE}
 plot_fat_ci(placebo_out$results, title = "Placebo FAT (lag = 2) with 95% CI")
 ```
 
 **Other checks**
 
-- Visualize the pre-treatment fit by plotting or using `plot_fat_dfat_trajectories()` after estimating the `$predictions` object.
+-   Visualize the pre-treatment fit by plotting or using
+    `plot_fat_dfat_trajectories()` after estimating the `$predictions`
+    object.
 
-- Check sensitivity to polinomial degree by re-estimate using different degrees \( q_i \). (Use domain knowledge or visual inspection to guide degree selection.)
-
+-   Check sensitivity to polinomial degree by re-estimate using
+    different degrees $q_i$. (Use domain knowledge or visual inspection
+    to guide degree selection.)
 
 ### 4.5 Interpretation and Limitations
 
-FAT can recover causal ATT if forecasts are valid, handle staggered adoption and short panels, and avoid reliance on external controls.
-FAT cannot guarantee unbiasedness without validation, absorb unobserved shocks unless differenced (DFAT), or separate anticipation without careful timing choices.
+FAT can recover causal ATT if forecasts are valid, handle staggered
+adoption and short panels, and avoid reliance on external controls. FAT
+cannot guarantee unbiasedness without validation, absorb unobserved
+shocks unless differenced (DFAT), or separate anticipation without
+careful timing choices.
 
-FAT trades assumptions about other units for assumptions about how each unit would have evolved in the absence of treatment. Its reliability depends on how predictable the untreated path really is, therefore:
+FAT trades assumptions about other units for assumptions about how each
+unit would have evolved in the absence of treatment. Its reliability
+depends on how predictable the untreated path really is, therefore:
 
-- Justify the choice of forecast model (degree, covariates),
-- Verify model fit pre-treatment,
-- Run placebo checks to assess forecast validity,
-- Avoid extrapolating far beyond the pre-treatment period.
-
+-   Justify the choice of forecast model (degree, covariates),
+-   Verify model fit pre-treatment,
+-   Run placebo checks to assess forecast validity,
+-   Avoid extrapolating far beyond the pre-treatment period.
 
 # References
 
-Botosaru, I., Giacomini, R., & Weidner, M. (2024). Forecasted Average Treatment Effects in the Absence of a Control Group. Journal / arXiv, 2024.
+Botosaru, I., Giacomini, R., & Weidner, M. (2024). Forecasted Average
+Treatment Effects in the Absence of a Control Group. Journal / arXiv,
+2024.
+
+## Appendix
+
+#### Model-based FAT: Default IV inside the package vs. AB two-step
+
+-   Default (recommended): Pooled IV (AH-style) inside the package
+
+    -   Include a lagged outcome among covariates (e.g. `"Y_lag1"`), and
+        the package instruments it with `"Y_lag2"` (or a range of lags)
+
+    -   Works well for short panels if you have ≥ 2 pre-treatment lags.
+
+    -   The MB estimator only needs a consistent handle on the dynamic
+        term; it is not necessary for the full polynomial to be
+        identified.
+
+-   Optional workaround: Arellano-Bond (AB) two-step outside the package
+
+    -   Use when the IV step is fragile in edge cases (very short
+        pretreatment windows / weak instruments).
+
+    -   Estimate $\rho$ externally (e.g. `plm::pgmm`), build residuals
+        $\text{resid}_{it} = Y_{it} - \hat\rho Y_{i,t-1}$, then call
+        `estimate_fat()` on the residuals with
+        `beta_estimator = "none"`.
+
+**SE rule:** If a dynamic parameter (e.g. $\rho$) is estimated (either
+via in-package IV or external AB), **analytic SEs are not valid** for
+FAT. Use **`se_method = "bootstrap"`** (we automatically switch if
+needed).
+
+#### Default route: IV (AH-style) inside the package
+
+```{r}
+# Assume 'dat' has columns: unit, t, adopt_time, Y
+# Create the lagged outcome by unit
+dat <- dat[order(dat$unit, dat$t), ]
+dat$Y_lag1 <- ave(dat$Y, dat$unit, FUN = function(z) dplyr::lag(z, 1))
+
+
+res_iv <- estimate_fat(
+  data                = sim_data,
+  unit_var            = "state",
+  time_var            = "Year",
+  outcome_var         = "ln_age_mort_rate",
+  treat_time_var      = "adopt_year",
+  degrees             = 0:3,
+  horizons            = 1:3,
+  covariate_vars      = "Y_lag1",   # <-- treat lag as endogenous
+  beta_estimator      = "iv",        # <-- pooled IV (AH-like)
+  min_iv_lag          = 2,
+  max_iv_lag          = 2,           # instrument Y_lag1 with Y_lag2
+  # pretreatment windowing:
+  pretreatment_window = "minimal",   # or "full" or "manual"
+  pretreatment_years  = NULL,        # set e.g. 5 if "manual"
+  # forecast timing:
+  forecast_offset     = 1,           # start forecast in year after adoption
+  # standard errors:
+  se_method           = "bootstrap", # required when a dynamic term is estimated
+  n_bootstrap         = 500
+)
+
+res_iv$results
+```
+
+-   `"minimal"` uses the last `q+1` pre periods for the trend; for IV
+    the selection is internally increased to enough rows after creating
+    lags.
+-   If the IV pool is too tight after NA-drop from lags, the estimation
+    falls back to pooled OLS on the same pre-pool (with a warning) to
+    produce results and diagnostics.
+
+#### Optional workaround: AB two-step (outside the package)
+
+```{r}
+# 1) Estimate rho externally via AB (example with plm::pgmm)
+library(plm)
+dat <- dat[order(dat$unit, dat$t), ]
+pdata <- pdata.frame(dat, index = c("unit", "t"))
+
+# Simple dynamic panel: Y ~ lag(Y,1), GMM-style internal instruments on first-differences
+ab_fit <- pgmm(
+  formula = Y ~ lag(Y, 1) | lag(Y, 2:3),
+  data    = pdata,
+  effect  = "individual",
+  model   = "onestep",   # or "twosteps"
+  transformation = "d"
+)
+
+rho_hat <- coef(ab_fit)["lag(Y, 1)"]
+
+# 2) Build residuals in levels
+dat$Y_lag1 <- ave(dat$Y, dat$unit, FUN = function(z) dplyr::lag(z, 1))
+dat$Y_resid <- with(dat, Y - rho_hat * Y_lag1)
+
+# 3) Run FAT on residuals (no pooled beta step)
+res_ab2 <- estimate_fat(
+  data                = sim_data_with_controls,
+  unit_var            = "unit",
+  time_var            = "t",
+  outcome_var         = "Y_resid",   # <-- residuals
+  treat_time_var      = "adopt_time",
+  degrees             = 0:3,
+  horizons            = 1:3,
+  beta_estimator      = "none",      # <-- purely polynomial forecast on residuals
+  # pretreatment windowing:
+  pretreatment_window = "full",   # or "full"/"manual"
+  # pretreatment_years  = NULL,
+  # forecast timing:
+  forecast_offset     = 1,
+  # standard errors:
+  se_method           = "bootstrap", # required (first-stage rho estimated)
+  n_bootstrap         = 500
+)
+
+res_ab2$results
+```
+
+**Notes:**
+
+-   AB may improve efficiency if you have longer $T$ and a well-behaved
+    instrument strategy (monitor AR/Sargan/Hansen diagnostics).
+-   You still need enough pre periods to fit the polynomial trend for
+    forecasting.
+
+**Troubleshooting & Tips**
+
+-   Short pre-treatment window: if IV struggles, try `"full"` or
+    `"manual"` with a larger `pretreatment_years`. For IV, ensure
+    `pretreatment_years ≥ q+1+max_iv_lag`.
+-   Weak instruments: increase \`max_iv_lag\` cautiously or consider AB
+    two-step; avoid instrument proliferation.
+-   **Skipped units:** if many units get skipped (insufficient pre
+    data), results can be unstable. Consider a lower degree $q$, wider
+    pre window, or summarise fewer horizons.
