@@ -112,8 +112,6 @@ fit_common_trend <- function(data,
     pre_data <- pre_all[idx, , drop = FALSE]
   }
 
-  # ---------------------------------------------------------------------------
-
   # Identifiability & saturation checks *after* selection and NA drop
   required_n <- degree + 1L
   n_pre_fit  <- nrow(pre_data)
@@ -129,13 +127,13 @@ fit_common_trend <- function(data,
     out$hh             <- 0L
     out$n_pre_fit      <- n_pre_fit      # number of pre-treatment rows used
     out$pre_years_used <- pre_years_used
+
+    # A single compact warning (can be silenced globally by users)
+    warning(sprintf("Unit %s skipped at q = %d: need at least %d distinct pre points (had rows=%d, distinct=%d).",
+                    unit, degree, required_n, n_pre_fit, distinct_t),
+            call. = FALSE)
     return(out)
   }
-  if (n_pre_fit == required_n) {
-    warning(sprintf("Saturated fit for unit %s at q = %d (usable pre rows = q+1 = %d). Forecasts may be unstable.",
-                    unit, degree, required_n), call. = FALSE)
-  }
-
 
   # Fit polynomial on pre_data
   if (degree == 0) {
@@ -146,7 +144,7 @@ fit_common_trend <- function(data,
     model <- stats::lm(form, data = pre_data)
   }
 
-  # ---------- Predict only for the requested post-treatment horizon block ----------
+  # Predict only for the requested post-treatment horizon block
   post_data <- unit_data[
     unit_data$timeToTreat >= forecast_offset &
       unit_data$timeToTreat <= forecast_offset + hh - 1L,
