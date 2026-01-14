@@ -12,7 +12,8 @@ fit_common_beta_ols(
   time_var,
   unit_var,
   degree = 0,
-  pretreatment_window = c("full", "minimal")
+  pretreatment_window = c("full", "minimal", "manual"),
+  pretreatment_years = NULL
 )
 }
 \arguments{

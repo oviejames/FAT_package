@@ -14,7 +14,8 @@ fit_common_beta_iv(
   min_iv_lag = 2,
   max_iv_lag = 2,
   degree = 0,
-  pretreatment_window = c("full", "minimal")
+  pretreatment_window = c("full", "minimal", "manual"),
+  pretreatment_years = NULL
 )
 }
 \arguments{
@@ -41,6 +42,10 @@ A named vector of beta coefficients for the covariates and intercept.
 }
 \description{
 This function estimates a pooled IV model for covariate adjustment.
+Pooled IV (AH-style) for common beta (pre-treatment windowed, per unit)
 It instruments the lagged outcome with earlier lags and returns only
-the beta coefficients for the included covariates (including the intercept).
+the beta coefficients for the included covariates.
+Treats any regressor named "Y_lag1" as endogenous and instruments it with
+lags Y_lag{min_iv_lag : max_iv_lag}. Other covariates are assumed exogenous.
 }
+\keyword{internal}

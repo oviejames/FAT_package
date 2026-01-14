@@ -15,8 +15,9 @@ fit_unitwise_trend(
   hh,
   covariate_vars = NULL,
   beta_hat = NULL,
-  forecast_lag = 0,
-  pretreatment_window = c("full", "minimal")
+  forecast_offset = 0,
+  pretreatment_window = c("full", "minimal", "manual"),
+  pretreatment_years = NULL
 )
 }
 \arguments{
@@ -34,21 +35,20 @@ fit_unitwise_trend(
 
 \item{treat_time_var}{Name of the treatment time variable (string).}
 
+\item{hh}{Horizon length: predict for t ∈ (τ+offset, τ+offset+hh−1).}
+
 \item{covariate_vars}{Optional character vector of covariate names.}
 
-\item{beta_hat}{Optional named vector of pooled covariate coefficients.}
+\item{beta_hat}{Optional pooled coefficients (ignored in unitwise; kept for signature parity).}
 
-\item{forecast_lag}{Number of periods to wait after treatment before forecasting begins.
-Default is 0 (forecast starts in treatment year).}
+\item{forecast_offset}{Integer; first forecast period is τ + forecast_offset.}
 
-\item{pretreatment_window}{Character. Either:
-"full" = use all pre-treatment observations; or
-"minimal" = use exactly degree+1+p most recent pre-treatment periods,
-where p = length(covariate_vars). Ensures just-identified unitwise fit.}
+\item{pretreatment_window}{"full", "minimal", or "manual".}
+
+\item{pretreatment_years}{If "manual", use the last K pre-treatment years (K ≥ q+1+p).}
 }
 \value{
-A data frame with unit, time, outcome, predicted values (\code{preds}),
-and treatment time.
+Data frame with: unit, time, outcome, preds, treat_time, timeToTreat, hh, n_pre_fit, pre_years_used.
 }
 \description{
 This function estimates a polynomial trend for a single unit, adjusting for

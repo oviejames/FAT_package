@@ -15,8 +15,9 @@ fit_common_trend(
   hh,
   covariate_vars = NULL,
   beta_hat = NULL,
-  forecast_lag = 0,
-  pretreatment_window = c("full", "minimal")
+  forecast_offset = 0,
+  pretreatment_window = c("minimal", "full", "manual"),
+  pretreatment_years = NULL
 )
 }
 \arguments{
@@ -24,7 +25,7 @@ fit_common_trend(
 
 \item{unit}{A single unit (e.g., state or municipality) to subset on.}
 
-\item{degree}{Degree of the polynomial used for fitting (integer).}
+\item{degree}{Integer polynomial degree q (requires at least q+1 pre points).}
 
 \item{unit_var}{Name of the unit variable (string).}
 
@@ -34,17 +35,21 @@ fit_common_trend(
 
 \item{treat_time_var}{Name of the treatment year variable (string).}
 
+\item{hh}{Horizon block length (predict for t in (tau+offset, tau+offset+hh-1)).}
+
 \item{covariate_vars}{Optional character vector of covariate names.}
 
 \item{beta_hat}{Optional named vector of estimated coefficients for covariates.}
 
-\item{forecast_lag}{Number of periods to wait after treatment before forecasting begins.
-Default is 0 (forecast starts in treatment year).}
+\item{forecast_offset}{Number of periods to wait after treatment before forecasting begins.
+Default is 0 (forecast starts in treatment year). Integer; first forecast period is tau + forecast_offset.}
 
-\item{pretreatment_window}{Character. Either "full" to use all available pre-treatment observations, or "minimal" to use exactly (degree + 1) most recent ones.}
+\item{pretreatment_window}{Character. "minimal", "full", or "manual".}
+
+\item{pretreatment_years}{If "manual", use the last K pre-treatment years (K >= q+1).}
 }
 \value{
-A data frame with original outcome, prediction, and treatment time.
+Data frame with columns: unit, time, outcome, preds, treat_time, timeToTreat, hh, n_pre_fit, pre_years_used.
 }
 \description{
 This function fits a unit-specific polynomial trend to pre-treatment data.

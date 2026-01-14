@@ -21,8 +21,9 @@ estimate_placebo_fat(
   min_iv_lag = 2,
   max_iv_lag = 2,
   control_group_value = NULL,
-  forecast_lag = 0,
-  pretreatment_window = c("full", "minimal")
+  forecast_offset = 0,
+  pretreatment_window = c("full", "minimal", "manual"),
+  pretreatment_years = NULL
 )
 }
 \arguments{
@@ -56,11 +57,11 @@ estimate_placebo_fat(
 
 \item{control_group_value}{Optional. If set (e.g., FALSE), DFAT mode is activated (requires \code{treated}).}
 
-\item{forecast_lag}{Number of periods to wait after treatment before forecasting begins (0 = in treatment year).}
-
 \item{pretreatment_window}{"full" or "minimal".}
 
 \item{lags}{Integer vector of placebo lags (years moved earlier), e.g. 0:2 or 1:3.}
+
+\item{forecast_lag}{Number of periods to wait after treatment before forecasting begins (0 = in treatment year).}
 }
 \value{
 A list with:

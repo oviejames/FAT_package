@@ -20,7 +20,7 @@ estimate_fat(
   min_iv_lag = 2,
   max_iv_lag = 2,
   control_group_value = NULL,
-  forecast_lag = 1,
+  forecast_offset = 1,
   pretreatment_window = c("full", "minimal", "manual"),
   pretreatment_years = NULL
 )
@@ -42,7 +42,10 @@ estimate_fat(
 
 \item{horizons}{Vector of forecast horizons to estimate (e.g., 1:5).}
 
-\item{se_method}{Method for standard errors: "analytic", "bootstrap", "clustered", "unitwise".}
+\item{se_method}{Method for standard errors: "analytic", "bootstrap", "clustered", "unitwise".
+Note: when dynamic parameters are estimated via pooled IV (e.g., beta_estimator = "iv"
+with lagged outcome among covariates), analytic SEs are not available and will be
+automatically switched to "bootstrap" with a warning.}
 
 \item{n_bootstrap}{Number of bootstrap repetitions (only if \code{se_method} is "bootstrap").}
 
@@ -57,7 +60,7 @@ estimate_fat(
 \item{control_group_value}{Optional. If set (e.g., control_group_value = FALSE), DFAT mode is activated.
 Treated units are expected to be marked in a "treated" column (TRUE/FALSE).}
 
-\item{forecast_lag}{Number of periods to wait after treatment before forecasting begins.
+\item{forecast_offset}{Number of periods to wait after treatment before forecasting begins.
 Default is 0 (forecast starts in treatment year).}
 
 \item{pretreatment_window}{Character. Defines how much pre-treatment data to use for trend fitting:
