@@ -17,7 +17,7 @@
 #'        Default is 0 (forecast starts in treatment year). Integer; first forecast period is tau + forecast_offset.
 #' @param pretreatment_window Character. "minimal", "full", or "manual".
 #' @param pretreatment_years If "manual", use the last K pre-treatment years (K >= q+1).
-#' @param hh Horizon block length (predict for t in [tau+offset, tau+offset+hh-1]).
+#' @param hh Horizon block length (predict for t in (tau+offset, tau+offset+hh-1)).
 #' @return Data frame with columns: unit, time, outcome, preds, treat_time, timeToTreat, hh, n_pre_fit, pre_years_used.
 #' @export
 fit_common_trend <- function(data,

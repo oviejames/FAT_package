@@ -21,7 +21,7 @@
 #' @param forecast_offset Integer; first forecast period is τ + forecast_offset.
 #' @param pretreatment_window "full", "minimal", or "manual".
 #' @param pretreatment_years If "manual", use the last K pre-treatment years (K ≥ q+1+p).
-#' @param hh Horizon length: predict for t ∈ [τ+offset, τ+offset+hh−1].
+#' @param hh Horizon length: predict for t ∈ (τ+offset, τ+offset+hh−1).
 #'
 #' @return Data frame with: unit, time, outcome, preds, treat_time, timeToTreat, hh, n_pre_fit, pre_years_used.
 #' @export
