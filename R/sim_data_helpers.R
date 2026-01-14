@@ -21,7 +21,6 @@
 #' @param add_lags Adds lags to introduce staggering
 #' @return A tibble with the simulated panel.
 #' @export
-
 simulate_fat_mb_panel_staggered <- function(
     n = 50,
     pre_min = 10, pre_max = 14, # at least 10 pre per unit
@@ -127,125 +126,6 @@ simulate_fat_mb_panel_staggered <- function(
 
 
 
-#' Simulate FAT test data (no explicit control group)
-#'
-#' Reproduces the dataset created by dev/simulate_fat_testdata.R (first part).
-#' Columns (unchanged): state, Year, adopt_year, timeToTreat, covariate1,
-#' covariate2, instrument, ln_age_mort_rate.
-#'
-#' @param seed RNG seed. Default 123 to reproduce your script exactly.
-#' @param n_units Number of units. Default 20.
-#' @param n_years Number of years per unit. Default 10.
-#' @param min_year First year. Default 2000.
-#' @return A tibble with the simulated panel.
-#' @export
-simulate_fat_testdata <- function(seed = 123,
-                                  n_units = 20,
-                                  n_years = 10,
-                                  min_year = 2000) {
-  set.seed(seed)
-
-  unit_names <- paste0("state", 1:n_units)
-
-  data_list <- lapply(unit_names, function(unit) {
-    treat_year <- sample(2004:2007, 1)  # Treatment years between 2004 and 2007
-    years <- min_year:(min_year + n_years - 1)
-
-    tibble::tibble(
-      state = unit,
-      Year = years,
-      adopt_year = treat_year,
-      timeToTreat = Year - treat_year,
-      covariate1 = stats::rnorm(n_years, mean = 0, sd = 1),
-      covariate2 = stats::rnorm(n_years, mean = 0, sd = 1),
-      instrument = dplyr::lag(covariate1, 2),
-      ln_age_mort_rate = 3 +
-        0.05 * (years - min_year) -
-        0.2 * (years >= treat_year) +
-        0.3 * stats::rnorm(n_years) +
-        0.5 * stats::rnorm(1) # base trend + noise + unit FE
-    )
-  })
-
-  sim_data <- dplyr::bind_rows(data_list)
-
-  # Clean up instrument column (remove NA due to lag) exactly as in your script
-  sim_data <- sim_data %>%
-    dplyr::group_by(state) %>%
-    dplyr::mutate(instrument = dplyr::lag(covariate1, 2)) %>%
-    dplyr::ungroup()
-
-  sim_data
-}
-
-
-#' Simulate FAT test data with treated vs. control units
-#'
-#' Reproduces the dataset created by dev/simulate_fat_testdata.R (second part).
-#' Columns (unchanged): state, Year, treated, adopt_year, time_to_treat,
-#' covariate1, covariate2, y0, ln_age_mort_rate.
-#'
-#' @param seed RNG seed. Default 42 to reproduce your script exactly.
-#' @param n_units Number of units. Default 40.
-#' @param n_years Number of years per unit. Default 10.
-#' @param start_year First year. Default 2000.
-#' @return A data.frame with the simulated panel (column types match your code).
-#' @export
-simulate_dfat_testdata <- function(seed = 42,
-                                   n_units = 40,
-                                   n_years = 10,
-                                   start_year = 2000) {
-  set.seed(seed)
-
-  units <- paste0("state", 1:n_units)
-  years <- start_year + 0:(n_years - 1)
-
-  sim_data_with_controls <- expand.grid(state = units, Year = years)
-  sim_data_with_controls <- sim_data_with_controls[
-    order(sim_data_with_controls$state, sim_data_with_controls$Year), ]
-
-  # Half treated, half control
-  treated_units <- sample(units, n_units / 2)
-  sim_data_with_controls$treated <- sim_data_with_controls$state %in% treated_units
-
-  # Assign adoption year only to treated units (keep your exact logic)
-  sim_data_with_controls$adopt_year <- ifelse(
-    sim_data_with_controls$treated,
-    sample(2003:2006, length(treated_units), replace = TRUE)[
-      match(sim_data_with_controls$state[sim_data_with_controls$treated], treated_units)
-    ],
-    NA
-  )
-
-  # Time to treatment (note: underscore name kept exactly)
-  sim_data_with_controls$time_to_treat <-
-    sim_data_with_controls$Year - sim_data_with_controls$adopt_year
-
-  # Covariates
-  sim_data_with_controls$covariate1 <- stats::rnorm(nrow(sim_data_with_controls))
-  sim_data_with_controls$covariate2 <- stats::rnorm(nrow(sim_data_with_controls))
-
-  # True untreated outcome (y0), unchanged
-  sim_data_with_controls$y0 <- with(
-    sim_data_with_controls,
-    0.5 * covariate1 - 0.3 * covariate2 + 0.05 * (Year - start_year) +
-      stats::rnorm(nrow(sim_data_with_controls), sd = 0.2)
-  )
-
-  # Add treatment effect after adoption for treated units, unchanged
-  sim_data_with_controls$ln_age_mort_rate <- sim_data_with_controls$y0 +
-    ifelse(sim_data_with_controls$treated &
-             !is.na(sim_data_with_controls$adopt_year) &
-             sim_data_with_controls$Year > sim_data_with_controls$adopt_year,
-           0.25, 0)
-
-  sim_data_with_controls
-}
-
-
-
-
-
 # R/sim_data_helpers.R
 # -------------------------------------------------------------------
 # Simulators for vignette examples with unified naming:
@@ -253,82 +133,83 @@ simulate_dfat_testdata <- function(seed = 42,
 #   DFAT adds: treated (logical)
 # -------------------------------------------------------------------
 
-# ---- No-control dataset: PR & MB (OLS/IV) ----
-# AR(1) + deterministic trend + exogenous covariates (X1, X2)
-# Optional ATT post-τ (default 0). Optional lags Y_{t-1}, Y_{t-2}.
-simulate_fat_mb_panel <- function(n = 50,
-                                  T_val = 8,
-                                  tau = 5,
-                                  rho = 0.9,
-                                  att = 0,
-                                  stationary = TRUE,
-                                  seed = 1L,
-                                  add_lags = TRUE) {
-  stopifnot(T_val >= 3, tau >= 2, tau <= T_val, rho > -1, rho < 1)
-  set.seed(seed)
-
-  units <- paste0("i", seq_len(n))
-  tgrid <- seq_len(T_val)
-
-  # unit effects & trend slopes
-  mu_i    <- runif(n, -1, 1)
-  delta_i <- rep(1, n)  # keep simple & clean for vignette
-
-  # shocks
-  U <- matrix(rnorm(n * T_val), nrow = n, ncol = T_val)
-
-  # initial condition
-  if (stationary) {
-    burn <- 100; y_prev <- numeric(n)
-    for (b in seq_len(burn)) y_prev <- mu_i + rho * y_prev + rnorm(n)
-  } else {
-    y_prev <- rnorm(n, mean = 1, sd = sqrt(2))
-  }
-
-  # AR(1)
-  Y1 <- matrix(NA_real_, nrow = n, ncol = T_val)
-  Y1[, 1] <- mu_i + rho * y_prev + U[, 1]
-  for (tt in 2:T_val) Y1[, tt] <- mu_i + rho * Y1[, tt - 1] + U[, tt]
-
-  # deterministic trend + exogenous covariates
-  trend <- outer(delta_i, tgrid, "*")
-  X1 <- matrix(rnorm(n * T_val), nrow = n)
-  X2 <- matrix(rnorm(n * T_val), nrow = n)
-  gamma <- c(0.4, -0.3)
-  Y0 <- Y1 + trend + gamma[1] * X1 + gamma[2] * X2
-
-  # constant treatment effect after tau
-  TE <- matrix(0, nrow = n, ncol = T_val)
-  if (tau < T_val && att != 0) TE[, (tau + 1):T_val] <- att
-  Y <- Y0 + TE
-
-  df <- data.frame(
-    unit        = rep(units, each = T_val),
-    t           = rep(tgrid, times = n),
-    adopt_year  = tau,
-    timeToTreat = rep(tgrid - tau, times = n),
-    Y           = as.vector(t(Y)),
-    X1          = as.vector(t(X1)),
-    X2          = as.vector(t(X2))
-  )
-
-  if (add_lags) {
-    df <- df |>
-      dplyr::arrange(unit, t) |>
-      dplyr::group_by(unit) |>
-      dplyr::mutate(
-        Y_lag1 = dplyr::lag(Y, 1),
-        Y_lag2 = dplyr::lag(Y, 2)
-      ) |>
-      dplyr::ungroup()
-  }
-
-  df
-}
+# # ---- No-control dataset: PR & MB (OLS/IV) ----
+# # AR(1) + deterministic trend + exogenous covariates (X1, X2)
+# # Optional ATT post-τ (default 0). Optional lags Y_{t-1}, Y_{t-2}.
+# simulate_fat_mb_panel <- function(n = 50,
+#                                   T_val = 8,
+#                                   tau = 5,
+#                                   rho = 0.9,
+#                                   att = 0,
+#                                   stationary = TRUE,
+#                                   seed = 1L,
+#                                   add_lags = TRUE) {
+#   stopifnot(T_val >= 3, tau >= 2, tau <= T_val, rho > -1, rho < 1)
+#   set.seed(seed)
+#
+#   units <- paste0("i", seq_len(n))
+#   tgrid <- seq_len(T_val)
+#
+#   # unit effects & trend slopes
+#   mu_i    <- runif(n, -1, 1)
+#   delta_i <- rep(1, n)  # keep simple & clean for vignette
+#
+#   # shocks
+#   U <- matrix(rnorm(n * T_val), nrow = n, ncol = T_val)
+#
+#   # initial condition
+#   if (stationary) {
+#     burn <- 100; y_prev <- numeric(n)
+#     for (b in seq_len(burn)) y_prev <- mu_i + rho * y_prev + rnorm(n)
+#   } else {
+#     y_prev <- rnorm(n, mean = 1, sd = sqrt(2))
+#   }
+#
+#   # AR(1)
+#   Y1 <- matrix(NA_real_, nrow = n, ncol = T_val)
+#   Y1[, 1] <- mu_i + rho * y_prev + U[, 1]
+#   for (tt in 2:T_val) Y1[, tt] <- mu_i + rho * Y1[, tt - 1] + U[, tt]
+#
+#   # deterministic trend + exogenous covariates
+#   trend <- outer(delta_i, tgrid, "*")
+#   X1 <- matrix(rnorm(n * T_val), nrow = n)
+#   X2 <- matrix(rnorm(n * T_val), nrow = n)
+#   gamma <- c(0.4, -0.3)
+#   Y0 <- Y1 + trend + gamma[1] * X1 + gamma[2] * X2
+#
+#   # constant treatment effect after tau
+#   TE <- matrix(0, nrow = n, ncol = T_val)
+#   if (tau < T_val && att != 0) TE[, (tau + 1):T_val] <- att
+#   Y <- Y0 + TE
+#
+#   df <- data.frame(
+#     unit        = rep(units, each = T_val),
+#     t           = rep(tgrid, times = n),
+#     adopt_year  = tau,
+#     timeToTreat = rep(tgrid - tau, times = n),
+#     Y           = as.vector(t(Y)),
+#     X1          = as.vector(t(X1)),
+#     X2          = as.vector(t(X2))
+#   )
+#
+#   if (add_lags) {
+#     df <- df |>
+#       dplyr::arrange(unit, t) |>
+#       dplyr::group_by(unit) |>
+#       dplyr::mutate(
+#         Y_lag1 = dplyr::lag(Y, 1),
+#         Y_lag2 = dplyr::lag(Y, 2)
+#       ) |>
+#       dplyr::ungroup()
+#   }
+#
+#   df
+# }
 
 # ---- DFAT dataset: treated + control ----
 # Same columns + 'treated'. Treated have staggered adoption; controls have NA adopt_year.
 # Optional common calendar-year shock that affects both groups (DFAT should difference it out).
+#' @export
 simulate_dfat_panel <- function(n = 40,
                                 T_val = 20,
                                 share_treated = 0.5,
@@ -431,3 +312,122 @@ simulate_dfat_panel <- function(n = 40,
 
   df
 }
+
+
+#' #' Simulate FAT test data (no explicit control group)
+#' #'
+#' #' Reproduces the dataset created by dev/simulate_fat_testdata.R (first part).
+#' #' Columns (unchanged): state, Year, adopt_year, timeToTreat, covariate1,
+#' #' covariate2, instrument, ln_age_mort_rate.
+#' #'
+#' #' @param seed RNG seed. Default 123 to reproduce your script exactly.
+#' #' @param n_units Number of units. Default 20.
+#' #' @param n_years Number of years per unit. Default 10.
+#' #' @param min_year First year. Default 2000.
+#' #' @return A tibble with the simulated panel.
+#' #' @export
+#' simulate_fat_testdata <- function(seed = 123,
+#'                                   n_units = 20,
+#'                                   n_years = 10,
+#'                                   min_year = 2000) {
+#'   set.seed(seed)
+#'
+#'   unit_names <- paste0("state", 1:n_units)
+#'
+#'   data_list <- lapply(unit_names, function(unit) {
+#'     treat_year <- sample(2004:2007, 1)  # Treatment years between 2004 and 2007
+#'     years <- min_year:(min_year + n_years - 1)
+#'
+#'     tibble::tibble(
+#'       state = unit,
+#'       Year = years,
+#'       adopt_year = treat_year,
+#'       timeToTreat = Year - treat_year,
+#'       covariate1 = stats::rnorm(n_years, mean = 0, sd = 1),
+#'       covariate2 = stats::rnorm(n_years, mean = 0, sd = 1),
+#'       instrument = dplyr::lag(covariate1, 2),
+#'       ln_age_mort_rate = 3 +
+#'         0.05 * (years - min_year) -
+#'         0.2 * (years >= treat_year) +
+#'         0.3 * stats::rnorm(n_years) +
+#'         0.5 * stats::rnorm(1) # base trend + noise + unit FE
+#'     )
+#'   })
+#'
+#'   sim_data <- dplyr::bind_rows(data_list)
+#'
+#'   # Clean up instrument column (remove NA due to lag) exactly as in your script
+#'   sim_data <- sim_data %>%
+#'     dplyr::group_by(state) %>%
+#'     dplyr::mutate(instrument = dplyr::lag(covariate1, 2)) %>%
+#'     dplyr::ungroup()
+#'
+#'   sim_data
+#' }
+#'
+#'
+#' #' Simulate FAT test data with treated vs. control units
+#' #'
+#' #' Reproduces the dataset created by dev/simulate_fat_testdata.R (second part).
+#' #' Columns (unchanged): state, Year, treated, adopt_year, time_to_treat,
+#' #' covariate1, covariate2, y0, ln_age_mort_rate.
+#' #'
+#' #' @param seed RNG seed. Default 42 to reproduce your script exactly.
+#' #' @param n_units Number of units. Default 40.
+#' #' @param n_years Number of years per unit. Default 10.
+#' #' @param start_year First year. Default 2000.
+#' #' @return A data.frame with the simulated panel (column types match your code).
+#' #' @export
+#' simulate_dfat_testdata <- function(seed = 42,
+#'                                    n_units = 40,
+#'                                    n_years = 10,
+#'                                    start_year = 2000) {
+#'   set.seed(seed)
+#'
+#'   units <- paste0("state", 1:n_units)
+#'   years <- start_year + 0:(n_years - 1)
+#'
+#'   sim_data_with_controls <- expand.grid(state = units, Year = years)
+#'   sim_data_with_controls <- sim_data_with_controls[
+#'     order(sim_data_with_controls$state, sim_data_with_controls$Year), ]
+#'
+#'   # Half treated, half control
+#'   treated_units <- sample(units, n_units / 2)
+#'   sim_data_with_controls$treated <- sim_data_with_controls$state %in% treated_units
+#'
+#'   # Assign adoption year only to treated units (keep your exact logic)
+#'   sim_data_with_controls$adopt_year <- ifelse(
+#'     sim_data_with_controls$treated,
+#'     sample(2003:2006, length(treated_units), replace = TRUE)[
+#'       match(sim_data_with_controls$state[sim_data_with_controls$treated], treated_units)
+#'     ],
+#'     NA
+#'   )
+#'
+#'   # Time to treatment (note: underscore name kept exactly)
+#'   sim_data_with_controls$time_to_treat <-
+#'     sim_data_with_controls$Year - sim_data_with_controls$adopt_year
+#'
+#'   # Covariates
+#'   sim_data_with_controls$covariate1 <- stats::rnorm(nrow(sim_data_with_controls))
+#'   sim_data_with_controls$covariate2 <- stats::rnorm(nrow(sim_data_with_controls))
+#'
+#'   # True untreated outcome (y0), unchanged
+#'   sim_data_with_controls$y0 <- with(
+#'     sim_data_with_controls,
+#'     0.5 * covariate1 - 0.3 * covariate2 + 0.05 * (Year - start_year) +
+#'       stats::rnorm(nrow(sim_data_with_controls), sd = 0.2)
+#'   )
+#'
+#'   # Add treatment effect after adoption for treated units, unchanged
+#'   sim_data_with_controls$ln_age_mort_rate <- sim_data_with_controls$y0 +
+#'     ifelse(sim_data_with_controls$treated &
+#'              !is.na(sim_data_with_controls$adopt_year) &
+#'              sim_data_with_controls$Year > sim_data_with_controls$adopt_year,
+#'            0.25, 0)
+#'
+#'   sim_data_with_controls
+#' }
+
+
+
